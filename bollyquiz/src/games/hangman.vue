@@ -1,15 +1,20 @@
 <script setup>
-    import { ref, onMounted } from 'vue'
+    import { ref,computed,  onMounted } from 'vue'
     import axios from 'axios'
     import Button from 'primevue/button'
+    import ConfirmDialog from 'primevue/confirmdialog';
+    import { useConfirm } from "primevue/useconfirm";
+    import { addScore } from '../stores/scoreStore'
 
     const movies = ref([])
-    const selectedMovie = ref('')
     const qwerty = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
+    const selectedMovie = ref('');
     const incorrectGuesses = ref(0);
     const correctGuesses = ref([])
     const guesses = ref({})
-
+    const confirm = useConfirm();
+    const uniqueLetters = ref(0)
+    const points = ref(0);
 
     onMounted(async () => {
         const x = localStorage.getItem('movies');
@@ -24,40 +29,115 @@
             }
             catch(e) {console.log(e)}
         }
-        const random = Math.floor(Math.random() * movies.value.length) + 1;
-        console.log(random)
-        console.log(movies.value[random])
-        selectedMovie.value  = movies.value[random];
+        newGame()
     })
 
+    const scoring = () => {
+        points.value = Math.max(0, 10 + uniqueLetters.value  - (2 * (incorrectGuesses.value)))
+        console.log(points.value)
+        addScore(points.value);
+    }
+    const newGame = () => {
+
+        const random = Math.floor(Math.random() * movies.value.length) + 1;
+        selectedMovie.value  = movies.value[random].title;
+        maskMovie();
+        incorrectGuesses.value = 0;
+        correctGuesses.value = [];
+        guesses.value = {};
+        points.value = 0;
+    }
+
+    const maskMovie = () => {
+        const movieTitle = selectedMovie.value.toUpperCase();
+        uniqueLetters.value = movieTitle.split('').filter(letter => /[A-Z]/.test(letter))
+            .reduce((unique, char) => {
+                return unique.includes(char) ? unique : unique + char;
+            }, "").length;
+    }
+    const selectedMovieMasked = computed(() => {
+
+        if (!selectedMovie.value ) {
+            return []; // Return an empty array so v-for doesn't crash
+        }
+
+        const movieTitle = selectedMovie.value.toUpperCase();
+        return movieTitle.split('').map(letter => {
+
+            // Check if the character is a standard English letter (A-Z, a-z)
+            const isALetter = /[A-Z]/.test(letter);
+
+            //  If it's a special char/number, reveal it immediately
+            if (!isALetter) return letter;
+
+            // For normal letters, reveal only if guessed, else show underscore
+            return correctGuesses.value.includes(letter) ? letter : '';
+        });
+    });
+
+    const gameover = () => {
+        confirm.require({
+            message: 'You lost! Play again?',
+            header: 'Game Over',
+            icon: 'pi pi-exclamation-triangle',
+            acceptLabel: 'Restart',
+            rejectLabel: 'Cancel',
+            accept: () => {
+                restartGame()
+            },
+            reject: () => {}
+        })
+    }
+
+    const gameWon = () => {
+        confirm.require({
+            message: 'You Won! Score : ' + points.value,
+            header: 'Game Won',
+            icon: 'pi pi-exclamation-triangle',
+            acceptLabel: 'Next',
+            rejectLabel: 'Cancel',
+            accept: () => {
+
+                newGame()
+            },
+            reject: () => {}
+        })
+    }
+
     function guess(letter) {
-        console.log(letter)
+
         if (qwerty.indexOf(letter) === -1) {
             return false
         }
-
-        if( selectedMovie.value.title.toUpperCase().includes(letter) ) {
-            correctGuesses.value.push(letter);
-            guesses.value[letter] = 1;
+        if( selectedMovie.value.toUpperCase().indexOf(letter) > -1 ) {
+            correctGuesses.value = [...correctGuesses.value, letter];
+            guesses.value = { ...guesses.value, [letter]: 1 }
+            console.log(uniqueLetters.value)
+            if(correctGuesses.value.length == uniqueLetters.value) {
+                scoring();
+                gameWon();
+            }
         }
         else {
-            incorrectGuesses.value =  incorrectGuesses.value + 1;
-            guesses.value[letter] = 0
+            incorrectGuesses.value++;
+            guesses.value = { ...guesses.value, [letter]: 0 };
+
+            if (incorrectGuesses.value === 7) setTimeout(() => gameover(),500);
         }
 
     }
 </script>
 
 <template>
-    <h1>hangman:  {{ selectedMovie.title }}</h1>
-    <div class="container">
+    <h1>hangman:  {{ selectedMovie }}</h1>
+
+    <div class="container" v-if = 'selectedMovie'>
 
         <ul class="game">
 
             <li
-                v-for="(letter, index) in selectedMovie.title"
-                :key="index" class="letter" :class="{'space': letter === ' '}">
-                    {{ correctGuesses.includes(letter.toUpperCase()) ? letter : '' }}
+                v-for="(letter, index) in selectedMovieMasked"
+                :key="index" class="letter" >{{ letter }}
             </li>
         </ul>
         <div class = "hangman"><span v-for = "i in incorrectGuesses" ></span></div>
@@ -73,6 +153,7 @@
             >{{ letter }}</Button>
         </div>
     </div>
+    <ConfirmDialog></ConfirmDialog>
 
 </template>
 <style lang="scss">
@@ -89,13 +170,13 @@
     gap: 10px;
     margin: 0;
     padding: 0;
-    height: 20px;
+    flex-wrap: wrap;
     .letter {
         width: 50px;
         justify-content: center;
         line-height: 1.5;
         height: 1.5rem;
-        &:not(.space) {
+        &:empty {
             border-bottom: 1px solid black;
         }
     }
@@ -128,7 +209,6 @@
         background: black;
         display: block;
         transform: translate(-50%);
-        transition: 1s ease;
 
         &:nth-child(1) {
             content: "";
@@ -139,6 +219,7 @@
             background: black;
             left: 50%;
             top: 0;
+            opacity: 1;
 
         }
         &:nth-child(2) {
@@ -146,11 +227,13 @@
             width: 50px;
             border-radius: 50%;
             top: 20px;
+            opacity: 1;
         }
         &:nth-child(3) {
             top: 70px;
             width: 3px;
             height: 100px;
+            opacity: 1;
         }
         &:nth-child(4) {
             top: 82px;
@@ -158,6 +241,7 @@
             height: 50px;
             transform: rotate(45deg);
             transform-origin: top center;
+            opacity: 1;
         }
         &:nth-child(5) {
             top: 82px;
@@ -165,6 +249,7 @@
             height: 50px;
             transform: rotate(-45deg);
             transform-origin: top center;
+            opacity: 1;
         }
         &:nth-child(6) {
             top: 169px;
@@ -172,13 +257,15 @@
             height: 50px;
             transform: rotate(-45deg);
             transform-origin: top center;
+            opacity: 1;
         }
         &:nth-child(7) {
             top: 169px;
             width: 3px;
             height: 50px;
-            transform: rotate(-45deg);
+            transform: rotate(45deg);
             transform-origin: top center;
+            opacity: 1;
         }
     }
 
