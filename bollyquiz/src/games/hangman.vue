@@ -5,12 +5,14 @@
     import ConfirmDialog from 'primevue/confirmdialog';
     import { useConfirm } from "primevue/useconfirm";
     import { addScore } from '../stores/scoreStore'
+    import { onKeyStroke } from '@vueuse/core'
 
     const movies = ref([])
-    const qwerty = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')
+    const qwerty = 'QWERTYUIOPASDFGHJKLZXCVBNM'.split('')
     const selectedMovie = ref('');
     const incorrectGuesses = ref(0);
     const correctGuesses = ref([])
+    const grid = ref([])
     const guesses = ref({})
     const confirm = useConfirm();
     const uniqueLetters = ref(0)
@@ -32,6 +34,16 @@
         newGame()
     })
 
+    onKeyStroke(
+        (e) => /^[a-zA-Z]$/.test(e.key),
+        (e) => {
+            const pressedLetter = e.key.toUpperCase();
+            console.log(pressedLetter)
+            if (guesses.value[pressedLetter] === undefined) {
+                guess(pressedLetter);
+            }
+    })
+
     const scoring = () => {
         points.value = Math.max(0, 10 + uniqueLetters.value  - (2 * (incorrectGuesses.value)))
         console.log(points.value)
@@ -42,6 +54,7 @@
         const random = Math.floor(Math.random() * movies.value.length) + 1;
         selectedMovie.value  = movies.value[random].title;
         maskMovie();
+        boxlogic();
         incorrectGuesses.value = 0;
         correctGuesses.value = [];
         guesses.value = {};
@@ -55,35 +68,59 @@
                 return unique.includes(char) ? unique : unique + char;
             }, "").length;
     }
+    const boxlogic = () => {
+        const movieTitle = selectedMovie.value.toUpperCase();
+        grid.value = movieTitle.split(' ').reduce((prev, word) => {
+            let row = prev.length - 1;
+            let remaining = 10 - prev[row].join(' ').length
+            const wordLength = word.length;
+
+
+            const x = remaining - wordLength;
+            if(x >= 0) { // there is space in first row.
+                prev[row].push(word);
+                remaining = x - 1 //for space ;
+            }
+            else { // change rows.
+                prev.push([word]);
+                row++;
+                remaining = 10 - wordLength;
+            }
+            return prev;
+        }, [[]])
+        .map(row => {
+            const word = row.join(' ');
+            const spaceLength = 10 - word.length ;
+            return (spaceLength === 0) ? word :
+                (spaceLength%2 === 0 ) ? ' '.repeat(spaceLength/2) + word + ' '.repeat(spaceLength/2) :
+                 ' '.repeat((spaceLength -1) /2) + word + ' '.repeat((spaceLength + 1)/2 )
+        })
+
+    }
     const selectedMovieMasked = computed(() => {
 
         if (!selectedMovie.value ) {
             return []; // Return an empty array so v-for doesn't crash
         }
+        return grid.value.map(row=>{
+            return row.split('').map(letter => {
+                const isALetter = /[A-Z]/.test(letter);
+                const value =   isALetter ? (correctGuesses.value.includes(letter) ? letter : '') : letter;
+                return value
+            })
 
-        const movieTitle = selectedMovie.value.toUpperCase();
-        return movieTitle.split('').map(letter => {
-
-            // Check if the character is a standard English letter (A-Z, a-z)
-            const isALetter = /[A-Z]/.test(letter);
-
-            //  If it's a special char/number, reveal it immediately
-            if (!isALetter) return letter;
-
-            // For normal letters, reveal only if guessed, else show underscore
-            return correctGuesses.value.includes(letter) ? letter : '';
-        });
+        })
     });
 
     const gameover = () => {
         confirm.require({
-            message: 'You lost! Play again?',
+            message: `You lost! The word was ${selectedMovie.value} Play again?`,
             header: 'Game Over',
             icon: 'pi pi-exclamation-triangle',
             acceptLabel: 'Restart',
             rejectLabel: 'Cancel',
             accept: () => {
-                restartGame()
+                newGame()
             },
             reject: () => {}
         })
@@ -109,10 +146,10 @@
         if (qwerty.indexOf(letter) === -1) {
             return false
         }
+
         if( selectedMovie.value.toUpperCase().indexOf(letter) > -1 ) {
             correctGuesses.value = [...correctGuesses.value, letter];
             guesses.value = { ...guesses.value, [letter]: 1 }
-            console.log(uniqueLetters.value)
             if(correctGuesses.value.length == uniqueLetters.value) {
                 scoring();
                 gameWon();
@@ -126,19 +163,30 @@
         }
 
     }
+
 </script>
 
 <template>
-    <h1>hangman:  {{ selectedMovie }}</h1>
+    <!-- <h1>hangman:  {{ selectedMovie }}</h1> -->
 
     <div class="container" v-if = 'selectedMovie'>
-
         <ul class="game">
 
-            <li
-                v-for="(letter, index) in selectedMovieMasked"
-                :key="index" class="letter" >{{ letter }}
-            </li>
+            <template
+                v-for="(box, i) in selectedMovieMasked" :key = 'i'>
+
+                <li v-for="(letter, index) in box"
+                    class="box"
+
+                    :class="letter === '' ? 'unused' : 'reveal'"
+
+                >{{letter}}</li>
+            </template>
+
+            <!-- <li
+                v-for="(status, index) in selectedMovieMasked"
+                :key="index" class="box" :class="{'unused': status.status ==0}" >{{ status.letter }} -->
+            <!-- </li> -->
         </ul>
         <div class = "hangman"><span v-for = "i in incorrectGuesses" ></span></div>
         <div class = "keyboard">
@@ -159,38 +207,44 @@
 <style lang="scss">
  .container{
     display: grid;
-    grid-template-columns:  80% auto;
-    gap: 20px;
+    grid-template-columns:  auto 150px;
+    gap: 20px 100px;
     width: 90%;
     margin: 40px auto 0;
 }
 .game {
     list-style-type: none;
-    display: flex;
-    gap: 10px;
+    display: grid;
     margin: 0;
     padding: 0;
-    flex-wrap: wrap;
-    .letter {
-        width: 50px;
-        justify-content: center;
-        line-height: 1.5;
-        height: 1.5rem;
-        &:empty {
-            border-bottom: 1px solid black;
+    grid-template-columns: repeat(10, 1fr);
+    border-radius: 10px;
+    gap: 2px;
+
+    li.box {
+
+            border: 2px solid #766060;
+            height: 50px;
+            font-size: 22px;
+            line-height: 50px;
+            border-radius: 8px;
+            box-shadow: 1px 1px #a8a8a8c2;
+
+        &.unused {
+            background: #00a975;
         }
     }
 }
 .keyboard{
     display:grid;
-    grid-template-columns:repeat(7,1fr);
-    gap:10px;
+    grid-template-columns:repeat(10,1fr);
+    gap:13px;
     margin-top:20px;
 
-}
-
-.keyboard button{
-    height:50px;
+    button{
+        height:30px;
+        font-size: 0.8em;
+    }
 }
 
 .hangman {
