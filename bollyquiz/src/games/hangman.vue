@@ -1,13 +1,14 @@
 <script setup>
     import { ref,computed,  onMounted } from 'vue'
-    import axios from 'axios'
     import Button from 'primevue/button'
     import ConfirmDialog from 'primevue/confirmdialog';
     import { useConfirm } from "primevue/useconfirm";
     import { addScore } from '../stores/scoreStore'
+    import { titles } from '../stores/movieStore'
     import { onKeyStroke } from '@vueuse/core'
+    import Tag from 'primevue/tag';
 
-    const movies = ref([])
+    const movies = ref([]);
     const qwerty = 'QWERTYUIOPASDFGHJKLZXCVBNM'.split('')
     const selectedMovie = ref('');
     const incorrectGuesses = ref(0);
@@ -18,19 +19,7 @@
     const uniqueLetters = ref(0)
     const points = ref(0);
 
-    onMounted(async () => {
-        const x = localStorage.getItem('movies');
-        if(x) {
-            movies.value = JSON.parse(x) ;
-        }
-        else {
-            const  response = await axios.get('/movies.json')
-            movies.value = response.data
-            try {
-                localStorage.setItem('movies', JSON.stringify(movies.value.slice(-100)))
-            }
-            catch(e) {console.log(e)}
-        }
+    onMounted(() => {
         newGame()
     })
 
@@ -170,24 +159,18 @@
     <!-- <h1>hangman:  {{ selectedMovie }}</h1> -->
 
     <div class="container" v-if = 'selectedMovie'>
-        <ul class="game">
+        <div class="game">
 
             <template
                 v-for="(box, i) in selectedMovieMasked" :key = 'i'>
-
-                <li v-for="(letter, index) in box"
-                    class="box"
-
-                    :class="letter === '' ? 'unused' : 'reveal'"
-
-                >{{letter}}</li>
+                <Tag  v-for="(letter, index) in box" :value="letter" :severity="letter === '' ? 'info' : (letter === ' ')? 'secondary' : 'success'"></Tag>
             </template>
 
             <!-- <li
                 v-for="(status, index) in selectedMovieMasked"
                 :key="index" class="box" :class="{'unused': status.status ==0}" >{{ status.letter }} -->
             <!-- </li> -->
-        </ul>
+        </div>
         <div class = "hangman"><span v-for = "i in incorrectGuesses" ></span></div>
         <div class = "keyboard">
             <Button
@@ -220,26 +203,13 @@
     grid-template-columns: repeat(10, 1fr);
     border-radius: 10px;
     gap: 2px;
-
-    li.box {
-
-            border: 2px solid #766060;
-            height: 50px;
-            font-size: 22px;
-            line-height: 50px;
-            border-radius: 8px;
-            box-shadow: 1px 1px #a8a8a8c2;
-
-        &.unused {
-            background: #00a975;
-        }
-    }
 }
 .keyboard{
     display:grid;
     grid-template-columns:repeat(10,1fr);
     gap:13px;
     margin-top:20px;
+    align-self: end;
 
     button{
         height:30px;
